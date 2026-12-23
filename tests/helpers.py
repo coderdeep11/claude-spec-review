@@ -53,6 +53,7 @@ class FakeGh:
         self.comments, self.line_comments = {}, {}
         self.commit_dates, self.suites = {}, {}
         self.merged_prs = {}          # repo -> list of {number, title, mergedAt, files}
+        self.merged_lately = []       # what a search for the author's merged PRs returns
         self.calls, self.posted, self.merged = [], [], []
         self.merge_error = None
         self.on_get_pull = None
@@ -77,6 +78,9 @@ class FakeGh:
             self.pulls[int(args[2])].update(state="closed", merged_at=RECENT)
             return ""
         if args[:2] == ["pr", "list"]:
+            if "--author" in args:
+                self.merged_search = args[args.index("--search") + 1]
+                return json.dumps(self.merged_lately)
             repo = args[args.index("--repo") + 1]
             return json.dumps(self.merged_prs.get(repo, []))
         assert args[0] == "api", args

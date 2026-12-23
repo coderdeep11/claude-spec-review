@@ -6,6 +6,9 @@
       A commit is reviewed once. It is reviewed again after a push or a new comment.
       Naming a PR skips the quiet time and the "already reviewed" rule only.
 
+  spec_prs.py digest [--days 7]
+      How many spec PRs are open, waiting, reviewed and merged. Writes nothing.
+
   spec_prs.py prepare <pr> [--at <commit>]
       Copy the PR's files to a temporary folder, with a packet.json that names
       everything one reviewer needs. --at shows the PR as it was at an earlier commit, without
@@ -136,6 +139,51 @@ def runner(settings, gh):
     return me
 
 
+# --- digest -----------------------------------------------------------------
+
+GROUPS = (("review", "To review"), ("merge", "Fine, not merged yet"),
+          ("waiting", "Waiting on {author}"), ("skip", "Not ready"))
+
+
+def digest(settings, gh, now, days=7):
+    """Counts for people. Anyone may read it, the author too."""
+    repo, docs = settings["repo"], settings["docs_dir"]
+    since = (now - datetime.timedelta(days=days)).replace(hour=0, minute=0, second=0, microsecond=0)
+    rows = [r for r in triage(settings, gh, now, get(gh, "user")["login"]) if r["is_spec"]]
+    found = json.loads(gh(["pr", "list", "--repo", repo, "--state", "merged", "--author", settings["author"],
+                           "--limit", "200", "--search", f"merged:>={since:%Y-%m-%d}",
+                           "--json", "number,title,url,mergedAt,files,reviews"]))
+    merged = [p for p in found if p["files"] and all(in_docs(f["path"], docs) for f in p["files"])]
+    reviews = [(r["number"], v["verdict"], v["when"]) for r in rows for v in r["spec_reviews"]]
+    for p in merged:
+        same_shape = [{"user": r["author"], "body": r["body"], "submitted_at": r["submittedAt"], "commit_id": None}
+                      for r in p["reviews"]]
+        reviews += [(p["number"], v["verdict"], v["when"]) for v in spec_reviews(same_shape, settings)]
+    reviews = [r for r in reviews if parse_time(r[2]) >= since]
+    groups = {key: [r for r in rows if r["action"] == key] for key, _ in GROUPS}
+    groups["waiting"].sort(key=lambda r: -r["days_since_review"])
+    return {"date": f"{now:%Y-%m-%d}", "days": days, "pending": len(rows), "open": groups,
+            "reviewed": sorted({n for n, _, _ in reviews}),
+            "sent_back": sorted({n for n, verdict, _ in reviews if verdict == "back"}),
+            "merged": sorted(merged, key=lambda p: p["mergedAt"])}
+
+
+def digest_text(d, settings):
+    lines = [f"Spec PRs in {settings['repo']}, {d['date']}", "", f"Open now: {d['pending']}"]
+    for key, name in GROUPS:
+        rows = d["open"][key]
+        if rows:
+            lines.append(f"  {name.format(author=settings['author'])}: {len(rows)}")
+        for r in rows:
+            n = r["days_since_review"]
+            extra = {"waiting": f" ({n} day{'' if n == 1 else 's'})", "skip": f" ({r['reason']})"}.get(key, "")
+            lines.append(f"    #{r['number']} {r['title']}{extra}")
+    lines += ["", f"Last {d['days']} days: {len(d['reviewed'])} reviewed, {len(d['sent_back'])} sent back, "
+                  f"{len(d['merged'])} merged"]
+    lines += [f"    #{p['number']} {p['title']} (merged {p['mergedAt'][:10]})" for p in d["merged"]]
+    return "\n".join(lines)
+
+
 # --- git --------------------------------------------------------------------
 
 def git(repo_dir, *args, stdin=None, env=None, ok=(0,)):
@@ -232,17 +280,21 @@ def blocked_by(reviews, me):
     return sorted(who for who, s in state.items() if s == "CHANGES_REQUESTED" and not same_login(who, me))
 
 
-def last_spec_review(reviews, settings, sha=None):
-    """The latest review this tool posted, on one commit or on any."""
-    found = None
+def spec_reviews(reviews, settings):
+    """The reviews this tool posted, oldest first."""
+    found = []
     for r in reviews:
         login, body = (r.get("user") or {}).get("login") or "", r.get("body") or ""
-        if (sha and r["commit_id"] != sha) or same_login(login, settings["author"]):
-            continue
-        if BACK_MARK in body or OK_MARK in body:
-            found = {"id": r.get("id"), "login": login, "verdict": "back" if BACK_MARK in body else "ok",
-                     "when": r["submitted_at"], "commit": r["commit_id"]}
+        if (BACK_MARK in body or OK_MARK in body) and not same_login(login, settings["author"]):
+            found.append({"id": r.get("id"), "login": login, "verdict": "back" if BACK_MARK in body else "ok",
+                          "when": r["submitted_at"], "commit": r["commit_id"]})
     return found
+
+
+def last_spec_review(reviews, settings, sha=None):
+    """The latest one, on one commit or on any."""
+    found = [r for r in spec_reviews(reviews, settings) if sha in (None, r["commit"])]
+    return found[-1] if found else None
 
 
 def pushed_at(gh, repo, pr):
@@ -273,13 +325,11 @@ def ago(delta):
     return "less than an hour ago" if hours < 1 else f"{hours} hour{'s' if hours > 1 else ''} ago"
 
 
-def decide(pr, settings, gh, me, now, named):
+def decide(pr, files, reviews, settings, gh, me, now, named):
     repo, number, sha = settings["repo"], pr["number"], pr["head"]["sha"]
-    files = get_all(gh, f"repos/{repo}/pulls/{number}/files")
     why = not_eligible(pr, files, settings)
     if why:
         return "skip", why
-    reviews = get_all(gh, f"repos/{repo}/pulls/{number}/reviews")
     others = blocked_by(reviews, me)
     if others:
         return "skip", f"{' and '.join(others)} requested changes, and only they can clear it"
@@ -303,7 +353,10 @@ def decide(pr, settings, gh, me, now, named):
 
 
 def pick(settings, gh, now, only=None):
-    me = runner(settings, gh)
+    return triage(settings, gh, now, runner(settings, gh), only)
+
+
+def triage(settings, gh, now, me, only=None):
     prs = [p for p in get_all(gh, f"repos/{settings['repo']}/pulls?state=open")
            if same_login(p["user"]["login"], settings["author"])]
     if only is not None:
@@ -313,9 +366,15 @@ def pick(settings, gh, now, only=None):
     prs.sort(key=lambda p: p["number"])
 
     def row(pr):
-        action, reason = decide(pr, settings, gh, me, now, only is not None)
+        files = get_all(gh, f"repos/{settings['repo']}/pulls/{pr['number']}/files")
+        reviews = get_all(gh, f"repos/{settings['repo']}/pulls/{pr['number']}/reviews")
+        action, reason = decide(pr, files, reviews, settings, gh, me, now, only is not None)
+        seen = last_spec_review(reviews, settings)
         return {"number": pr["number"], "title": pr["title"], "head": pr["head"]["sha"],
-                "action": action, "reason": reason}
+                "action": action, "reason": reason,
+                "is_spec": bool(files) and not outside_docs(files, settings["docs_dir"]),
+                "days_since_review": (now - parse_time(seen["when"])).days if seen else None,
+                "spec_reviews": spec_reviews(reviews, settings)}
     with concurrent.futures.ThreadPoolExecutor(8) as pool:
         return list(pool.map(row, prs))
 
@@ -681,6 +740,10 @@ def cmd_list(args, settings):
           f"Ask first: {'yes' if settings['ask_first'] else 'no'}")
 
 
+def cmd_digest(args, settings):
+    print(digest_text(digest(settings, run_gh, datetime.datetime.now(datetime.timezone.utc), args.days), settings))
+
+
 def cmd_prepare(args, settings):
     p = prepare(settings, run_gh, find_checkout(settings), args.pr, args.at)
     kind = "second look" if p["previous"] and p["previous"]["changes"] else "first look"
@@ -701,6 +764,9 @@ def main(argv=None):
     p.add_argument("pr", type=int, nargs="?")
     p.add_argument("--json", action="store_true")
     p.set_defaults(run=cmd_list)
+    p = sub.add_parser("digest")
+    p.add_argument("--days", type=int, default=7)
+    p.set_defaults(run=cmd_digest)
     p = sub.add_parser("prepare")
     p.add_argument("pr", type=int)
     p.add_argument("--at")

@@ -1,7 +1,7 @@
 ---
 name: run
-description: Use when reviewing an author's open spec PRs (docs only, such as PRDs and prototypes), when asked which spec PRs can be merged, or when merging spec PRs that are ready to build. Not for pull requests that change code.
-argument-hint: "[PR number] [dry run]"
+description: Use when reviewing an author's open spec PRs (docs only, such as PRDs and prototypes), when asked which spec PRs can be merged, when merging spec PRs that are ready to build, or when asked how many spec or design PRs are open, reviewed or merged. Not for pull requests that change code.
+argument-hint: "[PR number] [dry run] | digest [days]"
 ---
 
 # Spec review
@@ -9,6 +9,8 @@ argument-hint: "[PR number] [dry run]"
 Review the spec PRs of the author named in the settings. Merge the ones a developer can build from. Request changes on the rest.
 
 Arguments: `$ARGUMENTS`. A number means only that PR. "dry run" means post, push and merge nothing.
+
+**Digest:** when the arguments start with `digest`, or the user only asks for counts, run `$S/spec_prs.py digest [--days <n>]`, show its output as it is, and stop.
 
 `S` below is `${CLAUDE_SKILL_DIR}/scripts`, and the reference files are in `${CLAUDE_SKILL_DIR}/references`.
 

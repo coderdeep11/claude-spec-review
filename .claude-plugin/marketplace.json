@@ -1,0 +1,15 @@
+{
+  "name": "claude-spec-review",
+  "description": "Claude Code spec review skill: merges the spec PRs a developer can build from, and sends back the rest with line comments.",
+  "owner": {
+    "name": "coderdeep11"
+  },
+  "plugins": [
+    {
+      "name": "spec-review",
+      "source": "./plugins/spec-review",
+      "description": "Reviews an author's docs-only spec PRs (PRDs and prototypes), squash merges the ones that are ready to build, and requests changes on the rest with short line comments.",
+      "category": "development"
+    }
+  ]
+}
