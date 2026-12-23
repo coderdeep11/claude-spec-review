@@ -1,7 +1,7 @@
 {
   "name": "spec-review",
   "description": "Reviews an author's docs-only spec PRs (PRDs and prototypes), squash merges the ones that are ready to build, and requests changes on the rest with short line comments.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": {
     "name": "coderdeep11"
   }

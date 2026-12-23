@@ -67,7 +67,7 @@ One question: **can a developer build this without guessing, and can every user 
 | Is it already built? | Merged code PRs with the same ticket key. If so, it compares, marks the spec `shipped`, and merges. |
 | Does it agree with itself? | Two current rules that give different results for the same input. A promised message that no input can reach. |
 | Can each role finish? | Dead ends, lost drafts, and missing empty, loading, error or no-permission states. |
-| Does it fit the product? | Endpoints, screens and roles that don't exist. Conflicts with merged specs or your team's written rules. |
+| Does it fit the product? | Endpoints, screens and roles that don't exist. Conflicts with merged specs, the author's other open specs, or your team's written rules. |
 | Is it finished? | An open question that blocks the build, while the status says ready. |
 
 **Taste isn't on the list.** Layout, color and wording are the author's call. Every comment needs proof: two lines of the spec that disagree, a rule your team wrote down, the code, or steps that leave a user stuck. If two good designers could disagree about it, it says nothing.
