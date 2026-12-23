@@ -80,7 +80,7 @@ Never write, post, check out or fetch anything. The one file you write is `revie
 
 **`minor`** or **`question`**: everything else worth saying, including a wrong result where the fix is obvious. Put contradictions and wrong facts first, then stuck users. If you are unsure between blocker and minor, it is minor.
 
-**Leave out every comment that is not needed.** Ask of each one: would a developer build the wrong thing, or a user get stuck, without it? If not, drop it. Two comments with the same cause are one comment. No comments is a good result.
+**Leave out every comment that is not needed.** Ask of each one: would a developer build the wrong thing, or a user get stuck, without it? If not, drop it. If a developer would notice it while building and settle it without asking the author, drop it too. Two comments with the same cause are one comment. No comments is a good result.
 
 ## The review file
 
