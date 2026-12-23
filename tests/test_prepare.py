@@ -33,6 +33,14 @@ class Prepare(unittest.TestCase):
         with open(os.path.join(p["dir"], "packet.json")) as f:
             self.assertEqual(json.load(f), p)
 
+    def test_preparing_again_starts_clean(self):
+        self.w.spec_pr(7, "a")
+        old = self.prepare()["review_file"]
+        with open(old, "w") as f:
+            f.write("an earlier review")
+        self.prepare()
+        self.assertFalse(os.path.exists(old))
+
     def test_files_are_copied_as_they_are_at_the_pr_head(self):
         self.w.spec_pr(7, "a")
         p = self.prepare()

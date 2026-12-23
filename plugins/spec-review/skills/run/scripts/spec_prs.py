@@ -28,6 +28,7 @@ import datetime
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -483,6 +484,7 @@ def prepare(settings, gh, repo_dir, number, at=None):
             raise Stop(f"#{number} changed while it was being read. Run this again.")
     start = git_text(repo_dir, "merge-base", base, head)
     out = os.path.join(tempfile.gettempdir(), "spec-review", repo.replace("/", "__"), f"{number}-{head[:8]}")
+    shutil.rmtree(out, ignore_errors=True)  # an old review here would steer the new one
     added = {}
     for line in git_text(repo_dir, "diff", "--numstat", "-z", "--no-renames", start, head).split("\0"):
         if line:

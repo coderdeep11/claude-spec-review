@@ -36,17 +36,21 @@ Never write, post, check out or fetch anything. The one file you write is `revie
 
 ## The checks
 
-**0. Is it already built?** Look at each PR in `built_by`. If the whole spec shipped, compare it with what shipped, comment on real differences, and report `shipped: yes`. A part that shipped is `shipped: no`; review the rest as usual.
+**0. Is it already built?** Look at each PR in `built_by`. If the whole spec shipped, compare it with what shipped, comment on real differences, and report `shipped: yes`. The script then sets the status, so do not comment on it. A part that shipped is `shipped: no`; review the rest as usual.
 
 **1. Does it agree with itself?**
 - Follow every "Revised by", "Reversed by" and "Answered by" note first. Only two *current* rules can conflict.
 - Compare the requirements, decisions, states, acceptance criteria and prototype.
-- Take every example in the acceptance criteria, plus three things a real user would type or do. Walk each one through the rules **in order, from the rule that decides where it goes**. Two different results are a conflict.
-- For every message and state the spec promises, name an input that reaches it. If an earlier rule sends that input somewhere else, the message never shows.
+- List every example the acceptance criteria give: each typed value, each click, each message. Include the second and third example in one criterion. Add three things a real user would type or do.
+- Walk each one through the rules **in order, starting at the rule that decides where it goes**, and take that rule literally. If that rule sends it somewhere else, the result the criterion promises never happens. That is a conflict, even when both lines read well alone.
+- Write each walk on the **Walked** line of the review file. An example that is not on that line was not checked.
 
 **2. Can each role finish the task?** Walk each journey as every role in `roles`. Look for dead ends, lost drafts, and missing empty, loading, error or no-permission states. A state the spec leaves to an existing component is not missing.
 
-**3. Does it fit the product?** Open every endpoint, column, screen and role the spec says exists. Compare with merged specs in `docs_dir` and with the `guidance` rules.
+**3. Does it fit the product?**
+- List every sentence that says how the product works **today**: "existing", "as today", "already", "has no", "only", "cannot". These are facts a developer will rely on, and they are often wrong. Open the code for each one, and write it on the **Facts** line as true or false with `file:line`.
+- Do the same for every endpoint, column, screen and role the spec says exists.
+- Compare with merged specs in `docs_dir` and with the `guidance` rules.
 
 **4. Is it finished?** Look for an open question the spec says blocks the build, and for decisions still waiting for someone while the status says ready.
 
@@ -60,9 +64,9 @@ Never write, post, check out or fetch anything. The one file you write is `revie
 
 **`blocker`** sends the PR back. It needs one of these:
 - Built as written, users get a wrong or stuck result, **and** only the author can decide the fix.
-- The spec says itself that it is not finished.
+- The spec says itself that it is not finished, or that an open question blocks the build. If the same line says the question does not block, it is not a blocker.
 
-**`minor`** or **`question`**: everything else worth saying, including a wrong result where the fix is obvious. At most five; keep the ones that save a developer the most time. If you are unsure between blocker and minor, it is minor.
+**`minor`** or **`question`**: everything else worth saying, including a wrong result where the fix is obvious. At most five. Keep contradictions and wrong facts first, then stuck users, then the rest. If you are unsure between blocker and minor, it is minor.
 
 No findings is a good result.
 
@@ -75,6 +79,9 @@ Write `review_file` like this, with [voice.md](voice.md) for every comment. Bloc
 
 **Recommendation: request changes.** <one sentence: the main reason>
 
+**Walked:** `"a,b"` -> :41 splits on commas -> two tags, AC3 (:88) agrees; `a;b` -> :41 has no rule for it -> one tag, AC3 (:88) promises an error: conflict
+**Facts:** "exports are already emailed" (:52): false, app/jobs/export_job.rb:14; "Viewers cannot export" (:60): true, app/policies/export_policy.rb:9
+
 ---
 
 ## 1. [blocker] inline docs/specs/export/export-prd.md:41
@@ -86,7 +93,8 @@ Write `review_file` like this, with [voice.md](voice.md) for every comment. Bloc
 > ...
 ```
 
-- The first line of the verdict is exactly `**Recommendation: request changes.**` with at least one blocker, or `**Recommendation: merge.**` with none.
+- **Walked** and **Facts** are your proof of work for the person running this. They are not posted. Keep each entry to one short clause.
+- The verdict line starts with exactly `**Recommendation: request changes.**` with at least one blocker, or `**Recommendation: merge.**` with none.
 - `inline <path>:<line>` must be a line this PR adds. Otherwise use `general`.
 - Then run `scripts/check-review.sh <review_file> <range>` in `checkout` and fix what it reports.
 

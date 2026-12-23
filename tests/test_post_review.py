@@ -73,6 +73,11 @@ class PostReview(unittest.TestCase):
             _, posted = self.post(*parts)
             self.assertIn("Written by Claude with spec-review, run by @dev.", posted["body"])
 
+    def test_the_proof_of_work_lines_are_not_posted(self):
+        _, posted = self.post(MERGE + "\n\n**Walked:** `x` -> :8 -> opens\n**Facts:** \"opens today\" (:8): true", MINOR)
+        self.assertNotIn("Walked", json.dumps(posted))
+        self.assertNotIn("Facts", json.dumps(posted))
+
     def test_a_verdict_that_does_not_match_the_comments_is_refused(self):
         for parts in ((MERGE, BLOCKER), (BACK, MINOR), (BACK,), ("**Recommendation: looks fine.**",), ("no verdict",)):
             with self.subTest(parts):
