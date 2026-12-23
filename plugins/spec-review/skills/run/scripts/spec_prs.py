@@ -40,7 +40,7 @@ OPTIONAL = {
     "base": "main",       # branch the specs merge into
     "index": None,        # table that lists the specs; <docs_dir>/README.md
     "quiet_hours": 24,    # leave a PR alone this long after a push
-    "ask_first": True,    # show the list and ask before posting or merging
+    "ask_first": False,   # True: show the results and ask before posting or merging
     "built_in": None,     # repos to search for "already built"; [repo]
     "code": [],           # [{"path": local checkout, "ref": branch}] to check claims against
     "roles": [],          # user roles to walk each journey as

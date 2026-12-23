@@ -1,0 +1,13 @@
+# Only for the tests: no background clean-up and no waiting for the disk.
+[gc]
+	auto = 0
+[maintenance]
+	auto = false
+[receive]
+	autogc = false
+[core]
+	fsync = none
+[fetch]
+	writeCommitGraph = false
+[protocol "file"]
+	allow = always

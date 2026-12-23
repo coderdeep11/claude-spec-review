@@ -37,7 +37,7 @@ class MergeIndex(unittest.TestCase):
         self.assertEqual(self.merge(with_rows(plain("b")), with_rows(plain("a"))), with_rows(plain("b"), plain("a")))
 
 
-class Merge(unittest.TestCase):
+class MergeCase(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -67,8 +67,8 @@ class Merge(unittest.TestCase):
         self.assertEqual(args[:7], ["pr", "merge", "7", "--repo", "acme/web", "--squash", "--match-head-commit"])
         return args[7]
 
-    # what a merge does
 
+class Merges(MergeCase):
     def test_a_clean_pr_is_approved_and_merged_at_the_reviewed_commit(self):
         head = self.w.spec_pr(7, "a")
         out = self.merge(head)
@@ -123,8 +123,8 @@ class Merge(unittest.TestCase):
         self.assertEqual(self.w.git("rev-parse", "HEAD", cwd=self.w.dev), before)
         self.assertEqual(self.w.git("status", "--porcelain", cwd=self.w.dev), "")
 
-    # what it refuses
 
+class Refuses(MergeCase):
     def test_a_non_docs_file_is_refused(self):
         self.refused(self.w.open_pr(7, {"docs/specs/a.md": "x\n", "src/app.ts": "y\n"}), "src/app.ts")
 
@@ -198,8 +198,8 @@ class Merge(unittest.TestCase):
     def test_another_authors_pr_is_refused(self):
         self.refused(self.w.spec_pr(7, "a", user={"login": "someone"}), "designer")
 
-    # when GitHub says no, or the run dies half way
 
+class Resumes(MergeCase):
     def test_an_approval_that_does_not_count_is_explained_and_listed_for_later(self):
         head = self.conflict()
         self.gh.merge_error = "the base branch policy prohibits the merge"

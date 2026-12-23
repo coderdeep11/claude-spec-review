@@ -1,8 +1,12 @@
 """A fake `gh` and small builders. All names are made up."""
+import atexit
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS = os.path.join(ROOT, "plugins", "spec-review", "skills", "run", "scripts")
@@ -145,28 +149,43 @@ def prd(name="a", status="ready", ticket="WEB-12"):
 class World:
     """A GitHub-like remote, the author's clone, and the clone the script runs in."""
 
+    template = None  # the first world, copied for every later test because git is slow to start
+
     def __init__(self, tmp, me="dev"):
         self.tmp = tmp
         self.remote = os.path.join(tmp, "acme", "web.git")
         self.author, self.dev = os.path.join(tmp, "author"), os.path.join(tmp, "dev")
-        env = {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null",
+        env = {"GIT_CONFIG_GLOBAL": os.path.join(ROOT, "tests", "gitconfig"), "GIT_CONFIG_SYSTEM": "/dev/null",
                "GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@example.com",
                "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "t@example.com",
                "GIT_AUTHOR_DATE": OLD, "GIT_COMMITTER_DATE": OLD, "TMPDIR": tmp}
         os.environ.update(env)
-        os.makedirs(self.remote)
-        self.git("init", "-q", "--bare", "-b", "main", ".", cwd=self.remote)
-        with open(os.path.join(self.remote, "hooks", "post-receive"), "w") as f:
-            f.write(HOOK)
-        os.chmod(f.name, 0o755)
-        self.git("clone", "-q", self.remote, self.author, cwd=tmp)
-        self.push("main", {"docs/specs/README.md": INDEX, "src/app.ts": "export {}\n"}, start=None)
-        self.git("clone", "-q", self.remote, self.dev, cwd=tmp)
+        if World.template:
+            shutil.copytree(World.template, tmp, dirs_exist_ok=True)
+            for clone in (self.author, self.dev):
+                self.git("remote", "set-url", "origin", self.remote, cwd=clone)
+        else:
+            self.create()
+            World.template = tempfile.mkdtemp()
+            atexit.register(shutil.rmtree, World.template)
+            shutil.copytree(tmp, World.template, dirs_exist_ok=True)
         self.gh = FakeGh(me)
         self.gh.on_get_pull = self.sync
 
+    def create(self):
+        os.makedirs(self.remote)
+        self.git("init", "-q", "--bare", "-b", "main", ".", cwd=self.remote)
+        hooks = os.path.join(self.remote, "hooks")
+        shutil.rmtree(hooks, ignore_errors=True)
+        os.makedirs(hooks)
+        with open(os.path.join(hooks, "post-receive"), "w") as f:
+            f.write(HOOK)
+        os.chmod(f.name, 0o755)
+        self.git("clone", "-q", self.remote, self.author, cwd=self.tmp)
+        self.push("main", {"docs/specs/README.md": INDEX, "src/app.ts": "export {}\n"}, start=None)
+        self.git("clone", "-q", self.remote, self.dev, cwd=self.tmp)
+
     def git(self, *args, cwd=None, stdin=None):
-        import subprocess
         done = subprocess.run(["git", *args], cwd=cwd or self.author, input=stdin,
                               capture_output=True, text=True)
         assert done.returncode == 0, f"git {args}: {done.stderr}"

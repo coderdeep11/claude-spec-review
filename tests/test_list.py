@@ -67,7 +67,7 @@ class Settings(unittest.TestCase):
             with open(path, "w") as f:
                 json.dump({"repo": "acme/web", "author": "designer", "docs_dir": "docs"}, f)
             s = spec_prs.load_settings(path)
-        self.assertEqual((s["base"], s["quiet_hours"], s["ask_first"]), ("main", 24, True))
+        self.assertEqual((s["base"], s["quiet_hours"], s["ask_first"]), ("main", 24, False))
 
 
 class Pick(unittest.TestCase):
