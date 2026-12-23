@@ -7,8 +7,8 @@
       Naming a PR skips the quiet time and the "already reviewed" rule only.
 
   spec_prs.py prepare <pr> [--at <commit>]
-      Copy the PR's files to a temporary folder and print, as JSON, everything one
-      reviewer needs. --at shows the PR as it was at an earlier commit, without
+      Copy the PR's files to a temporary folder, with a packet.json that names
+      everything one reviewer needs. --at shows the PR as it was at an earlier commit, without
       later comments, to test the checks on a spec whose problems are known.
 
   spec_prs.py merge <pr> --reviewed <commit> [--shipped] [--yes]
@@ -446,7 +446,7 @@ def prepare(settings, gh, repo_dir, number, at=None):
     os.makedirs(out, exist_ok=True)
     write_comments(gh, repo, number, comments, before)
     tickets = tickets_in(pr["title"], specs)
-    return {
+    packet = {
         "number": number, "title": pr["title"], "url": pr["html_url"], "description": pr.get("body") or "",
         "head": head, "range": f"{start}...{head}", "checkout": repo_dir, "dir": out, "files": files,
         "previous": None if at else previous_review(gh, repo_dir, settings, number, head,
@@ -457,6 +457,9 @@ def prepare(settings, gh, repo_dir, number, at=None):
         "roles": settings["roles"], "guidance": [os.path.expanduser(g) for g in settings["guidance"]],
         "notes": settings["notes"],
     }
+    with open(os.path.join(out, "packet.json"), "w") as f:
+        json.dump(packet, f, indent=2)
+    return packet
 
 
 # --- merging ----------------------------------------------------------------
@@ -623,7 +626,6 @@ def merge(settings, gh, repo_dir, number, reviewed, shipped=False, yes=False, sl
     if tip != pr["head"]["sha"] or (tip != reviewed and not is_own_commit(repo_dir, reviewed, tip, base, settings)):
         raise Stop(f"#{number} has changed since commit {reviewed[:8]}, so review it again")
 
-    check_docs_only(repo_dir, git_text(repo_dir, "merge-base", base, tip), tip, docs)
     tree, notes = build(repo_dir, tip, base, settings, shipped)
     check_docs_only(repo_dir, base, tree, docs)
     out = {"number": number, "commit": tip, "edits": notes, "pushed": None, "merged": False, "url": pr["html_url"]}
@@ -680,7 +682,11 @@ def cmd_list(args, settings):
 
 
 def cmd_prepare(args, settings):
-    print(json.dumps(prepare(settings, run_gh, find_checkout(settings), args.pr, args.at), indent=2))
+    p = prepare(settings, run_gh, find_checkout(settings), args.pr, args.at)
+    kind = "second look" if p["previous"] and p["previous"]["changes"] else "first look"
+    print(f"#{p['number']} {kind}, {len(p['files'])} files, {len(p['built_by'])} merged code PRs name its ticket\n"
+          f"packet:      {os.path.join(p['dir'], 'packet.json')}\n"
+          f"review file: {p['review_file']}\ncheckout:    {p['checkout']}\nrange:       {p['range']}")
 
 
 def cmd_merge(args, settings):

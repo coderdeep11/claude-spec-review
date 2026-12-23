@@ -1,3 +1,4 @@
+import json
 import os
 import tempfile
 import unittest
@@ -25,6 +26,12 @@ class Prepare(unittest.TestCase):
         self.assertEqual((p["head"], p["range"]), (head, f"{base}...{head}"))
         self.assertEqual({f["path"]: f["added"] for f in p["files"]}, {
             "docs/specs/README.md": 1, "docs/specs/a/a-prd.md": 8, "docs/specs/a/a_v01.html": 1})
+
+    def test_the_packet_is_saved_where_the_reviewer_reads_it(self):
+        self.w.spec_pr(7, "a")
+        p = self.prepare()
+        with open(os.path.join(p["dir"], "packet.json")) as f:
+            self.assertEqual(json.load(f), p)
 
     def test_files_are_copied_as_they_are_at_the_pr_head(self):
         self.w.spec_pr(7, "a")

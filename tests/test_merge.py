@@ -24,6 +24,11 @@ class MergeIndex(unittest.TestCase):
         with self.assertRaises(Stop):
             self.merge(ours, with_rows(row("a")))
 
+    def test_a_row_the_other_side_removed_is_not_brought_back(self):
+        ours = with_rows(row("b")).replace(row("old", covers="Old page"), "")
+        with self.assertRaises(Stop):
+            self.merge(ours, with_rows(row("a")))
+
     def test_text_added_next_to_a_row_stops(self):
         with self.assertRaises(Stop):
             self.merge(with_rows("Ask before adding a row.\n"), with_rows(row("a")))
@@ -152,8 +157,9 @@ class Refuses(MergeCase):
         head = self.conflict()
         self.w.git("fetch", "-q", "origin")
         self.w.git("checkout", "-q", "-B", "spec-7", head)
-        self.w.git("merge", "-q", "-s", "ours", "origin/main")
-        self.w.push("spec-7", {}, start=None)
+        self.w.git("merge", "-q", "-s", "ours", "--no-commit", "origin/main")
+        tip = self.w.push("spec-7", {"docs/specs/a/a-prd.md": prd("a") + "R2. New.\n"}, start=None)
+        self.assertEqual(len(self.w.git("show", "-s", "--format=%P", tip).split()), 2)
         self.refused(head, "review it again")
 
     def test_a_push_during_the_merge_is_not_overwritten(self):
