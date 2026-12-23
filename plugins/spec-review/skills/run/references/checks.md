@@ -4,13 +4,22 @@ You review one spec PR. Your packet (`packet.json`) names the files, the earlier
 
 **The only question: can a developer build this without guessing, and can every user finish the task?** It is not whether you like it.
 
+## Every comment needs proof
+
+One of these, or it is not a comment:
+
+1. **The spec:** two current lines that disagree.
+2. **A written team rule:** in `guidance` or a merged spec. Quote it.
+3. **The code:** the spec says something exists or works a certain way, and it does not.
+4. **A stuck user:** named steps that lead nowhere or lose their work.
+
+If two good designers could disagree about it, it is taste. Say nothing.
+
 ## Never comment on
 
 - Taste: layout, color, wording, the order of things, or a pattern you would have picked. The author decides those.
 - Whether the feature is a good idea, or a decision the spec records as settled.
 - Technical design, unless it cannot work or it changes what the user sees.
-
-A UI choice is a finding only when it breaks a written team rule (quote the rule), contradicts another line of the spec, or leaves a user stuck.
 
 ## What kind of doc is it?
 
@@ -66,9 +75,9 @@ Never write, post, check out or fetch anything. The one file you write is `revie
 - Built as written, users get a wrong or stuck result, **and** only the author can decide the fix.
 - The spec says itself that it is not finished, or that an open question blocks the build. If the same line says the question does not block, it is not a blocker.
 
-**`minor`** or **`question`**: everything else worth saying, including a wrong result where the fix is obvious. At most five. Keep contradictions and wrong facts first, then stuck users, then the rest. If you are unsure between blocker and minor, it is minor.
+**`minor`** or **`question`**: everything else worth saying, including a wrong result where the fix is obvious. Keep contradictions and wrong facts first, then stuck users, then the rest. If you are unsure between blocker and minor, it is minor.
 
-No findings is a good result.
+**Keep it short: at most five comments in all, and at most three that are not blockers.** With more than five blockers, post the five worst and name the other lines in the last one. No findings is a good result.
 
 ## The review file
 
