@@ -456,6 +456,24 @@ def previous_review(gh, repo_dir, settings, number, head, paths, out):
     return seen
 
 
+def open_specs(gh, repo_dir, settings, base, number):
+    """The author's other open spec PRs, fetched, because specs often build on each other."""
+    prs = [p for p in get_all(gh, f"repos/{settings['repo']}/pulls?state=open")
+           if same_login(p["user"]["login"], settings["author"]) and p["number"] != number
+           and p["base"]["ref"] == settings["base"]]
+    prs.sort(key=lambda p: p["number"])
+    if prs:
+        git(repo_dir, "fetch", "-q", "--no-tags", "origin",
+            *(f"+refs/pull/{p['number']}/head:refs/spec-review/pr-{p['number']}" for p in prs))
+    out = []
+    for p in prs:
+        commit = git_text(repo_dir, "rev-parse", f"refs/spec-review/pr-{p['number']}")
+        files = [path for path, _, _ in changed(repo_dir, git_text(repo_dir, "merge-base", base, commit), commit)]
+        if files and all(in_docs(f, settings["docs_dir"]) for f in files):
+            out.append({"number": p["number"], "title": p["title"], "commit": commit, "files": files})
+    return out
+
+
 def code_refs(settings):
     out = []
     for c in settings["code"]:
@@ -514,6 +532,7 @@ def prepare(settings, gh, repo_dir, number, at=None):
                                                     [f["path"] for f in files], out),
         "comments": comments, "review_file": os.path.join(out, "review.md"),
         "tickets": tickets, "built_by": built_by(gh, settings, tickets, before),
+        "open_specs": [] if at else open_specs(gh, repo_dir, settings, base, number),
         "docs_dir": settings["docs_dir"], "index": settings["index"], "code": code_refs(settings),
         "roles": settings["roles"], "guidance": [os.path.expanduser(g) for g in settings["guidance"]],
         "notes": settings["notes"],

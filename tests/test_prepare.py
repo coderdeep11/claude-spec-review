@@ -97,6 +97,15 @@ class Prepare(unittest.TestCase):
         p = self.prepare(built_in=["acme/web", "acme/api"])
         self.assertEqual([(b["repo"], b["number"]) for b in p["built_by"]], [("acme/web", 3), ("acme/api", 6)])
 
+    def test_the_authors_other_open_specs_can_be_read(self):
+        self.w.open_pr(8, {"src/app.ts": "code\n"})
+        other = self.w.spec_pr(9, "b", title="Page B")
+        self.w.spec_pr(7, "a")
+        p = self.prepare()
+        self.assertEqual(p["open_specs"], [{"number": 9, "title": "Page B", "commit": other, "files": [
+            "docs/specs/README.md", "docs/specs/b/b-prd.md", "docs/specs/b/b_v01.html"]}])
+        self.assertIn("The page opens", self.w.git("show", f"{other}:docs/specs/b/b-prd.md", cwd=self.w.dev))
+
     def test_code_checkouts_are_reported_with_the_commit_to_read(self):
         self.w.spec_pr(7, "a")
         p = self.prepare(code=[{"path": self.w.author, "ref": "origin/main"}])
