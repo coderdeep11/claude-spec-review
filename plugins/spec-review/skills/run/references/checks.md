@@ -4,6 +4,8 @@ You review one spec PR. Your packet (`packet.json`) names the files, the earlier
 
 **The only question: can a developer build this without guessing, and can every user finish the task?** It is not whether you like it.
 
+You check five things, explained below: is it already built, does it agree with itself, can each role finish the task, does it fit the product, and is it finished. Nothing else.
+
 ## Every comment needs proof
 
 One of these, or it is not a comment:
@@ -75,9 +77,9 @@ Never write, post, check out or fetch anything. The one file you write is `revie
 - Built as written, users get a wrong or stuck result, **and** only the author can decide the fix.
 - The spec says itself that it is not finished, or that an open question blocks the build. If the same line says the question does not block, it is not a blocker.
 
-**`minor`** or **`question`**: everything else worth saying, including a wrong result where the fix is obvious. Keep contradictions and wrong facts first, then stuck users, then the rest. If you are unsure between blocker and minor, it is minor.
+**`minor`** or **`question`**: everything else worth saying, including a wrong result where the fix is obvious. Put contradictions and wrong facts first, then stuck users. If you are unsure between blocker and minor, it is minor.
 
-**Keep it short: at most five comments in all, and at most three that are not blockers.** With more than five blockers, post the five worst and name the other lines in the last one. No findings is a good result.
+**Leave out every comment that is not needed.** Ask of each one: would a developer build the wrong thing, or a user get stuck, without it? If not, drop it. Two comments with the same cause are one comment. No comments is a good result.
 
 ## The review file
 

@@ -72,7 +72,7 @@ One question: **can a developer build this without guessing, and can every user 
 
 **Taste isn't on the list.** Layout, color and wording are the author's call. Every comment needs proof: two lines of the spec that disagree, a rule your team wrote down, the code, or steps that leave a user stuck. If two good designers could disagree about it, it says nothing.
 
-**Reviews stay short.** Five comments at most.
+**Reviews stay short.** It leaves out any comment that wouldn't change what gets built. No comments is a good result.
 
 **Plain docs work too.** A spec without a prototype gets the same checks. Notes and research with nothing to build are only checked for facts and contradictions.
 
@@ -81,7 +81,7 @@ One question: **can a developer build this without guessing, and can every user 
 | Severity | Meaning | Result |
 | --- | --- | --- |
 | `blocker` | Built as written, users get a wrong or stuck result, and only the author can decide the fix. Or the spec says it isn't finished. | Request changes, PR stays open |
-| `minor`, `question` | Anything else worth saying, three at most | Comments, then approve and squash merge |
+| `minor`, `question` | A smaller problem a developer would trip over | Comments, then approve and squash merge |
 | none | Nothing to say | Approve and squash merge |
 
 ---
