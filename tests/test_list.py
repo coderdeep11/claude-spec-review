@@ -135,20 +135,38 @@ class Pick(unittest.TestCase):
         gh.suites[pr["head"]["sha"]] = [{"created_at": RECENT}, {"created_at": "2030-01-01T09:01:00Z"}]
         self.assertEqual(self.one(gh)[0], "review")
 
-    def test_a_reviewed_commit_waits_for_the_author(self):
+    def sent_back(self, *comments, reviews=()):
+        """PR 7, sent back on 1 January, with later comments."""
         gh = FakeGh()
         pr = pull(7)
-        gh.add(pr, reviews=[review("dev", "CHANGES_REQUESTED", pr["head"]["sha"], BACK_MARK)])
-        action, reason = self.one(gh)
-        self.assertEqual(action, "skip")
-        self.assertIn("waiting on designer", reason)
+        back = {**review("dev", "CHANGES_REQUESTED", pr["head"]["sha"], BACK_MARK), "id": 50}
+        gh.add(pr, reviews=[back, *reviews])
+        gh.line_comments[7] = list(comments)
+        return gh
 
-    def test_the_reason_says_when_the_author_replied_without_a_push(self):
-        gh = FakeGh()
-        pr = pull(7)
-        gh.add(pr, reviews=[review("dev", "CHANGES_REQUESTED", pr["head"]["sha"], BACK_MARK)])
-        gh.comments[7] = [{"user": {"login": "designer"}, "created_at": RECENT, "body": "this is on purpose"}]
-        self.assertIn("replied", self.one(gh)[1])
+    def comment(self, login, at=RECENT, **extra):
+        return {"user": {"login": login, "type": "User"}, "created_at": at, "body": "this is on purpose", **extra}
+
+    def test_a_reviewed_commit_waits_for_the_author(self):
+        action, reason = self.one(self.sent_back())
+        self.assertEqual(action, "waiting")
+        self.assertIn("waiting on designer for 9 days", reason)
+
+    def test_a_new_comment_without_a_push_is_reviewed_again(self):
+        for who in ("designer", "lead"):
+            with self.subTest(who):
+                action, reason = self.one(self.sent_back(self.comment(who)))
+                self.assertEqual(action, "review")
+                self.assertIn(f"{who} commented", reason)
+
+    def test_a_comment_is_answered_once(self):
+        again = {**review("dev", "CHANGES_REQUESTED", pull(7)["head"]["sha"], BACK_MARK, "2030-01-10T10:00:00Z"), "id": 51}
+        self.assertEqual(self.one(self.sent_back(self.comment("designer"), reviews=[again]))[0], "waiting")
+
+    def test_bots_and_the_reviews_own_comments_are_not_news(self):
+        bot = self.comment("lint[bot]", user={"login": "lint[bot]", "type": "Bot"})
+        own = self.comment("dev", at="2030-01-01T09:00:01Z", pull_request_review_id=50)
+        self.assertEqual(self.one(self.sent_back(bot, own))[0], "waiting")
 
     def test_a_push_after_the_review_is_reviewed_again(self):
         gh = FakeGh()

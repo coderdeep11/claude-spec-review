@@ -2,13 +2,18 @@
 """Pick, prepare and merge one author's docs-only spec PRs.
 
   spec_prs.py list [<pr>] [--json]
-      What to do with each open PR: review, merge or skip, and why.
+      What to do with each open PR: review, merge, waiting or skip, and why.
+      A commit is reviewed once. It is reviewed again after a push or a new comment.
       Naming a PR skips the quiet time and the "already reviewed" rule only.
 
   spec_prs.py prepare <pr> [--at <commit>]
       Copy the PR's files to a temporary folder and print, as JSON, everything one
       reviewer needs. --at shows the PR as it was at an earlier commit, without
       later comments, to test the checks on a spec whose problems are known.
+
+  spec_prs.py merge <pr> --reviewed <commit> [--shipped] [--yes]
+      Fix the index if it conflicts, approve, and squash merge. --shipped also
+      marks a spec that is already built. Without --yes it only says what it would do.
 
 Every rule about what counts as docs, and what may be merged, lives here and not
 in the skill text. Settings: ~/.config/spec-review/settings.json, or the path in
@@ -23,6 +28,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 
 DEFAULT_SETTINGS = "~/.config/spec-review/settings.json"
 OK_MARK = "<!-- spec-review: ok -->"
@@ -226,18 +232,16 @@ def blocked_by(reviews, me):
     return sorted(who for who, s in state.items() if s == "CHANGES_REQUESTED" and not same_login(who, me))
 
 
-def verdict_at(reviews, sha, settings):
-    """(login, "ok" or "back", when) from the last spec review of this commit."""
+def last_spec_review(reviews, settings, sha=None):
+    """The latest review this tool posted, on one commit or on any."""
     found = None
     for r in reviews:
-        login = (r.get("user") or {}).get("login") or ""
-        if r["commit_id"] != sha or same_login(login, settings["author"]):
+        login, body = (r.get("user") or {}).get("login") or "", r.get("body") or ""
+        if (sha and r["commit_id"] != sha) or same_login(login, settings["author"]):
             continue
-        body = r.get("body") or ""
-        if BACK_MARK in body:
-            found = (login, "back", r["submitted_at"])
-        elif OK_MARK in body:
-            found = (login, "ok", r["submitted_at"])
+        if BACK_MARK in body or OK_MARK in body:
+            found = {"id": r.get("id"), "login": login, "verdict": "back" if BACK_MARK in body else "ok",
+                     "when": r["submitted_at"], "commit": r["commit_id"]}
     return found
 
 
@@ -252,11 +256,16 @@ def pushed_at(gh, repo, pr):
     return max(times)
 
 
-def replied_since(gh, repo, number, author, when):
+def commented_since(gh, repo, number, seen):
+    """Who commented after that review: a person, and not as part of the review itself."""
     comments = (get_all(gh, f"repos/{repo}/issues/{number}/comments")
                 + get_all(gh, f"repos/{repo}/pulls/{number}/comments"))
-    return any(same_login((c.get("user") or {}).get("login") or "", author)
-               and parse_time(c["created_at"]) > parse_time(when) for c in comments)
+    for c in comments:
+        user = c.get("user") or {}
+        own = seen["id"] is not None and c.get("pull_request_review_id") == seen["id"]
+        if user.get("type") != "Bot" and not own and parse_time(c["created_at"]) > parse_time(seen["when"]):
+            return user.get("login")
+    return None
 
 
 def ago(delta):
@@ -276,15 +285,17 @@ def decide(pr, settings, gh, me, now, named):
         return "skip", f"{' and '.join(others)} requested changes, and only they can clear it"
     if named:
         return "review", "you named it"
-    seen = verdict_at(reviews, sha, settings)
-    if seen and seen[1] == "ok" and same_login(seen[0], me):
-        return "merge", "you reviewed this commit and it was fine, but it is not merged yet"
-    if seen and seen[1] == "ok":
-        return "skip", f"{seen[0]} reviewed this commit and it was fine, so they can merge it"
+    seen = last_spec_review(reviews, settings, sha)
+    if seen and seen["verdict"] == "ok":
+        if same_login(seen["login"], me):
+            return "merge", "you reviewed this commit and it was fine, but it is not merged yet"
+        return "skip", f"{seen['login']} reviewed this commit and it was fine, so they can merge it"
     if seen:
-        reply = (f". {settings['author']} replied since; name the PR to review it again"
-                 if replied_since(gh, repo, number, settings["author"], seen[2]) else "")
-        return "skip", f"{seen[0]} reviewed this commit, waiting on {settings['author']}{reply}"
+        who = commented_since(gh, repo, number, seen)
+        if who:
+            return "review", f"{who} commented since the last review"
+        days = (now - parse_time(seen["when"])).days
+        return "waiting", f"waiting on {settings['author']} for {days} day{'' if days == 1 else 's'}"
     age = now - pushed_at(gh, repo, pr)
     if age < datetime.timedelta(hours=settings["quiet_hours"]):
         return "skip", f"pushed {ago(age)}, still inside the {settings['quiet_hours']} hour quiet time"
@@ -369,6 +380,22 @@ def write_comments(gh, repo, number, path, before=None):
             f.write(f"\n## @{(item.get('user') or {}).get('login')}, {when}, {kind}\n\n{item['body']}\n")
 
 
+def previous_review(gh, repo_dir, settings, number, head, paths, out):
+    """The last spec review, and a file with what changed in this PR's files since."""
+    seen = last_spec_review(get_all(gh, f"repos/{settings['repo']}/pulls/{number}/reviews"), settings)
+    if not seen:
+        return None
+    seen = {**seen, "changes": None}
+    known = subprocess.run(["git", "-C", repo_dir, "cat-file", "-e", f"{seen['commit']}^{{commit}}"],
+                           capture_output=True)
+    if known.returncode == 0:
+        diff = git(repo_dir, "diff", "--no-renames", seen["commit"], head, "--", *paths)
+        seen["changes"] = os.path.join(out, "since-last-review.diff")
+        with open(seen["changes"], "wb") as f:
+            f.write(DATA_URI.sub(rb"\1(cut)", diff) or b"No file changed. Read the new comments.\n")
+    return seen
+
+
 def code_refs(settings):
     out = []
     for c in settings["code"]:
@@ -422,12 +449,219 @@ def prepare(settings, gh, repo_dir, number, at=None):
     return {
         "number": number, "title": pr["title"], "url": pr["html_url"], "description": pr.get("body") or "",
         "head": head, "range": f"{start}...{head}", "checkout": repo_dir, "dir": out, "files": files,
+        "previous": None if at else previous_review(gh, repo_dir, settings, number, head,
+                                                    [f["path"] for f in files], out),
         "comments": comments, "review_file": os.path.join(out, "review.md"),
         "tickets": tickets, "built_by": built_by(gh, settings, tickets, before),
         "docs_dir": settings["docs_dir"], "index": settings["index"], "code": code_refs(settings),
         "roles": settings["roles"], "guidance": [os.path.expanduser(g) for g in settings["guidance"]],
         "notes": settings["notes"],
     }
+
+
+# --- merging ----------------------------------------------------------------
+
+MARKER = 40  # longer than git's usual 7, so no line in the index can look like one
+
+
+def cells(row):
+    return re.split(r"(?<!\\)\|", row)
+
+
+def merge_index(base, ours, theirs):
+    """Keep the rows both sides added at the same place. Anything else is a real conflict."""
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, text in (("ours", ours), ("base", base), ("theirs", theirs)):
+            with open(os.path.join(tmp, name), "w", newline="") as f:
+                f.write(text)
+        done = subprocess.run(["git", "merge-file", "-p", "--diff3", f"--marker-size={MARKER}",
+                               "ours", "base", "theirs"], cwd=tmp, capture_output=True)
+    if not 0 < done.returncode < 128:
+        raise Stop("the index conflicts in a way this script cannot read")
+    out, side, hunk = [], None, {}
+    for line in done.stdout.decode().splitlines(keepends=True):
+        if line.startswith("<" * MARKER):
+            side, hunk = "ours", {"ours": [], "base": [], "theirs": []}
+        elif side and line.startswith("|" * MARKER):
+            side = "base"
+        elif side and line.startswith("=" * MARKER):
+            side = "theirs"
+        elif side and line.startswith(">" * MARKER):
+            added = hunk["ours"] + hunk["theirs"]
+            if hunk["base"] or not all(row.startswith("|") and row.endswith("\n") for row in added):
+                raise Stop("the index conflict is more than two sets of new rows")
+            links = [{link for cell in cells(row)[1:3] for link in re.findall(r"\]\(([^)]+)\)", cell)}
+                     for row in added]
+            twice = set().union(*links[:len(hunk["ours"])]) & set().union(*links[len(hunk["ours"]):])
+            if twice:
+                raise Stop(f"both sides added an index row for {sorted(twice)[0]}")
+            out += added
+            side = None
+        elif side:
+            hunk[side].append(line)
+        else:
+            out.append(line)
+    return "".join(out)
+
+
+def ship_spec(text):
+    """The spec with status: shipped, or None when its front matter has no status."""
+    head = front_matter(text)
+    new, count = re.subn(r"(?m)^(status:[ \t]*)[\w-]+", r"\g<1>shipped", head, count=1)
+    return text.replace(head, new, 1) if count else None
+
+
+def ship_rows(text, rows):
+    """The index with those rows' Status set to shipped."""
+    out, status = [], None
+    lines = text.splitlines(keepends=True)
+    for i, line in enumerate(lines):
+        if re.match(r"\|[\s:|-]+\|\s*$", line) and i:
+            names = [c.strip().lower() for c in cells(lines[i - 1])]
+            status = names.index("status") if "status" in names else None
+        if line in rows and status is not None:
+            parts = cells(line)
+            parts[status] = " shipped "
+            line = "|".join(parts)
+        out.append(line)
+    return "".join(out)
+
+
+def build(repo_dir, head, base, settings, shipped):
+    """(tree, notes): head merged with base, plus this script's own edits and nothing else."""
+    index = settings["index"]
+
+    def read(rev, path=index):
+        return git(repo_dir, "show", f"{rev}:{path}").decode()
+    merged = git(repo_dir, "merge-tree", "--write-tree", "--no-messages", "--name-only", "-z", base, head, ok=(0, 1))
+    tree, *conflicts = [p for p in merged.decode(errors="replace").split("\0") if p]
+    others = [c for c in conflicts if c != index]
+    if others:
+        raise Stop(f"{others[0]} conflicts with {settings['base']}, so {settings['author']} has to fix it")
+    start, edits, notes = git_text(repo_dir, "merge-base", base, head), {}, []
+    if conflicts:
+        edits[index] = merge_index(read(start), read(base), read(head))
+        notes.append("keep the index rows from both sides")
+    if shipped:
+        touched = [path for path, mode, _ in changed(repo_dir, start, head) if mode]
+        specs = {p: read(tree, p) for p in touched if p.endswith(".md") and p != index}
+        done = {p: ship_spec(text) for p, text in specs.items()}
+        if not any(done.values()):
+            raise Stop("no spec in this PR has a status line to set to shipped")
+        for path, text in done.items():
+            if text and text != specs[path]:
+                edits[path] = text
+                notes.append(f"set {path} to shipped")
+        if index in touched:
+            before = set(read(start).splitlines(keepends=True))
+            rows = {r for r in read(head).splitlines(keepends=True) if r.startswith("|") and r not in before}
+            old = edits.get(index) or read(tree)
+            new = ship_rows(old, rows)
+            if new != old:
+                edits[index] = new
+                notes.append("set its index row to shipped")
+    if edits:
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {"GIT_INDEX_FILE": os.path.join(tmp, "index")}
+            git(repo_dir, "read-tree", tree, env=env)
+            for path, text in edits.items():
+                blob = git_text(repo_dir, "hash-object", "-w", "--stdin", stdin=text.encode())
+                mode = git_text(repo_dir, "ls-tree", tree, "--", path).split()[0]
+                git(repo_dir, "update-index", "--cacheinfo", f"{mode},{blob},{path}", env=env)
+            tree = git_text(repo_dir, "write-tree", env=env)
+    return tree, notes
+
+
+def is_own_commit(repo_dir, reviewed, tip, base, settings):
+    """Is tip the reviewed commit plus only commits this script would have made itself?"""
+    parents = git_text(repo_dir, "show", "-s", "--format=%P", tip).split()
+    if len(parents) != 2:
+        return False
+    on_base = subprocess.run(["git", "-C", repo_dir, "merge-base", "--is-ancestor", parents[1], base])
+    if on_base.returncode:
+        return False
+    if parents[0] != reviewed and not is_own_commit(repo_dir, reviewed, parents[0], base, settings):
+        return False
+    for shipped in (False, True):
+        try:
+            tree, notes = build(repo_dir, parents[0], parents[1], settings, shipped)
+        except Stop:
+            continue
+        if notes and tree == git_text(repo_dir, "rev-parse", f"{tip}^{{tree}}"):
+            return True
+    return False
+
+
+def check_docs_only(repo_dir, old, new, docs_dir):
+    """The docs rule again, read from git and not from the API."""
+    for path, mode, _ in changed(repo_dir, old, new):
+        if not in_docs(path, docs_dir):
+            raise Stop(f"changes {path}, outside {docs_dir}")
+        if mode not in (None, "100644", "100755"):
+            raise Stop(f"{path} is a link or a submodule, not a file")
+
+
+def merge(settings, gh, repo_dir, number, reviewed, shipped=False, yes=False, sleep=time.sleep):
+    me, repo, docs = runner(settings, gh), settings["repo"], settings["docs_dir"]
+    base, tip = fetch_base(repo_dir, settings), fetch_pr(repo_dir, number)
+    pr = get(gh, f"repos/{repo}/pulls/{number}")
+    if pr["state"] != "open":
+        raise Stop(f"#{number} is not open")
+    if not same_login(pr["user"]["login"], settings["author"]):
+        raise Stop(f"#{number} is not by {settings['author']}")
+    why = not_eligible(pr, get_all(gh, f"repos/{repo}/pulls/{number}/files"), settings)
+    if why:
+        raise Stop(f"#{number}: {why}")
+    reviewed = git_text(repo_dir, "rev-parse", "--verify", f"{reviewed}^{{commit}}")
+    reviews = get_all(gh, f"repos/{repo}/pulls/{number}/reviews")
+    others = blocked_by(reviews, me)
+    if others:
+        raise Stop(f"#{number}: {' and '.join(others)} requested changes, and only they can clear it")
+    seen = last_spec_review(reviews, settings, reviewed)
+    if seen and seen["verdict"] == "back":
+        raise Stop(f"#{number} was sent back at this commit. Post the new review first.")
+    if tip != pr["head"]["sha"] or (tip != reviewed and not is_own_commit(repo_dir, reviewed, tip, base, settings)):
+        raise Stop(f"#{number} has changed since commit {reviewed[:8]}, so review it again")
+
+    check_docs_only(repo_dir, git_text(repo_dir, "merge-base", base, tip), tip, docs)
+    tree, notes = build(repo_dir, tip, base, settings, shipped)
+    check_docs_only(repo_dir, base, tree, docs)
+    out = {"number": number, "commit": tip, "edits": notes, "pushed": None, "merged": False, "url": pr["html_url"]}
+    if not yes:
+        return out
+
+    if notes:
+        message = f"Merge {settings['base']}: {notes[0]}\n" + "".join(f"\nAlso {n}." for n in notes[1:])
+        out["commit"] = out["pushed"] = git_text(repo_dir, "commit-tree", tree, "-p", tip, "-p", base, "-m", message)
+        # No force: if someone pushed meanwhile, this fails and nothing is lost.
+        git(repo_dir, "push", "-q", "origin", f"{out['commit']}:refs/heads/{pr['head']['ref']}")
+        for _ in range(10):
+            if get(gh, f"repos/{repo}/pulls/{number}")["head"]["sha"] == out["commit"]:
+                break
+            sleep(3)
+        else:
+            raise Stop(f"#{number}: GitHub does not show the pushed commit yet. Run this again.")
+    if not any(r["state"] == "APPROVED" and r["commit_id"] == out["commit"]
+               and same_login((r.get("user") or {}).get("login") or "", me) for r in reviews):
+        gh(["api", "--method", "POST", f"repos/{repo}/pulls/{number}/reviews", "--input", "-"],
+           json.dumps({"commit_id": out["commit"], "event": "APPROVE", "body": approval(me, settings, notes, shipped)}))
+    for attempt in range(4):
+        try:
+            gh(["pr", "merge", str(number), "--repo", repo, "--squash", "--match-head-commit", out["commit"]])
+            break
+        except GhError as e:
+            if attempt == 3:
+                raise Stop(f"#{number} is approved, but not merged: {e}")
+            sleep(5)  # GitHub needs a moment after a push to work out that a PR can merge
+    out["merged"] = bool(get(gh, f"repos/{repo}/pulls/{number}")["merged_at"])
+    return out
+
+
+def approval(me, settings, notes, shipped):
+    lines = ["This is already built, so I marked it shipped." if shipped else "Good to build from."]
+    if notes:
+        lines.append(f"I merged {settings['base']} into the branch to {', and '.join(notes)}.")
+    return " ".join(lines) + f"\n\nWritten by Claude with spec-review, run by @{me}.\n{OK_MARK}"
 
 
 # --- command line -----------------------------------------------------------
@@ -439,13 +673,19 @@ def cmd_list(args, settings):
         return
     for r in rows:
         print(f"{r['action']:<7} #{r['number']:<5} {r['head'][:8]}  {r['title']}\n{'':8}{r['reason']}")
-    count = {a: sum(r["action"] == a for r in rows) for a in ("review", "merge", "skip")}
-    print(f"\n{count['review']} to review, {count['merge']} to merge, {count['skip']} skipped. "
+    count = {a: sum(r["action"] == a for r in rows) for a in ("review", "merge", "waiting", "skip")}
+    print(f"\n{count['review']} to review, {count['merge']} to merge, "
+          f"{count['waiting']} waiting on {settings['author']}, {count['skip']} skipped. "
           f"Ask first: {'yes' if settings['ask_first'] else 'no'}")
 
 
 def cmd_prepare(args, settings):
     print(json.dumps(prepare(settings, run_gh, find_checkout(settings), args.pr, args.at), indent=2))
+
+
+def cmd_merge(args, settings):
+    out = merge(settings, run_gh, find_checkout(settings), args.pr, args.reviewed, args.shipped, args.yes)
+    print(json.dumps(out, indent=2))
 
 
 def main(argv=None):
@@ -459,6 +699,12 @@ def main(argv=None):
     p.add_argument("pr", type=int)
     p.add_argument("--at")
     p.set_defaults(run=cmd_prepare)
+    p = sub.add_parser("merge")
+    p.add_argument("pr", type=int)
+    p.add_argument("--reviewed", required=True)
+    p.add_argument("--shipped", action="store_true")
+    p.add_argument("--yes", action="store_true")
+    p.set_defaults(run=cmd_merge)
     args = parser.parse_args(argv)
     try:
         args.run(args, load_settings())

@@ -111,6 +111,27 @@ class Prepare(unittest.TestCase):
             self.assertNotIn("the answer", f.read())
         self.assertEqual((p["head"], p["built_by"]), (first, []))
 
+    def test_a_second_review_gets_only_what_changed_since_the_first(self):
+        first = self.w.spec_pr(7, "a")
+        self.w.push("main", {"docs/specs/z/z.md": "not in this PR\n"})
+        self.w.push("spec-7", {"docs/specs/a/a-prd.md": prd("a") + "R2. It closes.\n"}, start=first)
+        self.w.gh.reviews[7] = [review("dev", "CHANGES_REQUESTED", first, spec_prs.BACK_MARK)]
+        previous = self.prepare()["previous"]
+        self.assertEqual((previous["commit"], previous["verdict"], previous["login"]), (first, "back", "dev"))
+        with open(previous["changes"]) as f:
+            text = f.read()
+        self.assertIn("+R2. It closes.", text)
+        self.assertNotIn("not in this PR", text)
+
+    def test_a_first_review_has_no_previous(self):
+        self.w.spec_pr(7, "a")
+        self.assertIsNone(self.prepare()["previous"])
+
+    def test_a_previous_commit_that_is_gone_means_a_full_review(self):
+        self.w.spec_pr(7, "a")
+        self.w.gh.reviews[7] = [review("dev", "CHANGES_REQUESTED", "e" * 40, spec_prs.BACK_MARK)]
+        self.assertIsNone(self.prepare()["previous"]["changes"])
+
     def test_the_checkout_is_left_alone(self):
         self.w.spec_pr(7, "a")
         before = self.w.git("rev-parse", "HEAD", cwd=self.w.dev)
