@@ -30,7 +30,7 @@ Arguments: `$ARGUMENTS`. A number means only that PR. "dry run" means post, push
 
 > Review one spec PR. Read `<references>/checks.md` and `<references>/voice.md`, then follow them for the packet at `<packet.json>`. The check script is `<S>/check-review.sh`.
 
-**4. Check the blockers.** For each blocker, open the quoted lines in the packet's `dir` and make sure they say what the comment claims. If they do not, delete that comment from the review file, renumber, and change the recommendation if no blocker is left. Do not check minor comments.
+**4. Check the blockers.** For each blocker, open the quoted lines in the packet's `dir`, read them to the end, and make sure they say what the comment claims. If they do not, delete that comment from the review file, renumber, and change the recommendation if no blocker is left. Do not check minor comments.
 
 **5. Act**, oldest PR first, one at a time. When the list says `Ask first: yes`, show step 6's table as a plan and ask once before this step. Otherwise do not wait. In a dry run, only run the `merge` command without `--yes`.
 

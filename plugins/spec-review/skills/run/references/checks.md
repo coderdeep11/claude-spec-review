@@ -69,6 +69,7 @@ Never write, post, check out or fetch anything. The one file you write is `revie
 
 - Quote `file:line`. A conflict needs both lines.
 - Write it as: who does what, and what goes wrong. If you cannot, drop it.
+- Read the quoted line to its end, and the lines it points to. A later "unless", "not offered when" or "does not block" often answers the finding.
 - Try to prove it wrong. Look for the line, the merged spec or the code that already answers it.
 
 ## How serious is it?
